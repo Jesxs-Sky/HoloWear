@@ -19,10 +19,13 @@ const userSchema = new mongoose.Schema({
       lat: Number,
       lng: Number
     },
-    specialties: [String], // e.g., ['Denim', 'Patchwork', 'Embroidery']
+    specialties: [String],
     isAvailable: { type: Boolean, default: true },
     rating: { type: Number, default: 5.0 }
   },
+  isVerified: { type: Boolean, default: false },
+  otpCodeHash: { type: String, default: null },
+  otpExpiresAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now }
 });
 

@@ -1,5 +1,7 @@
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
+import Lookbook from './components/Lookbook';
+import Workshops from './components/Workshops';
 
 export default function App() {
   return (
@@ -34,6 +36,9 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        <Lookbook />
+        <Workshops />
       </main>
     </div>
   );

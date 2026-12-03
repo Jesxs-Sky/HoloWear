@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/auth_service.dart';
+import 'dashboard/main_shell_screen.dart';
 
 class VerificationCodeScreen extends StatefulWidget {
   final String email;
@@ -88,17 +90,15 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
     setState(() {});
   }
 
-  void _handleResendCode() {
+  Future<void> _handleResendCode() async {
     if (_secondsRemaining > 0) return;
     _startTimer();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Nuevo código enviado a ${widget.email}'),
-        backgroundColor: const Color(0xFF0A1628),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
+    final res = await AuthService.resendOtp(
+      email: widget.email,
+      isPasswordReset: widget.isPasswordReset,
     );
+    if (!mounted) return;
+    _showSnack(res['message'] as String);
   }
 
   Future<void> _verifyAndContinue() async {
@@ -120,20 +120,65 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
         );
         return;
       }
+
+      setState(() => _isVerifying = true);
+      final res = await AuthService.resetPassword(
+        email: widget.email,
+        otpCode: code,
+        newPassword: pwd,
+      );
+      if (!mounted) return;
+      setState(() => _isVerifying = false);
+
+      if (res['success'] == true) {
+        _showSuccessDialog(
+          title: 'Contraseña actualizada',
+          body:
+              'Tu nueva contraseña ha sido guardada. Ya puedes iniciar sesión con tu cuenta.',
+          buttonLabel: 'Ir a Iniciar Sesión',
+          onConfirm: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          },
+        );
+      } else {
+        _showSnack(res['message'] as String);
+      }
+      return;
     }
 
     setState(() => _isVerifying = true);
-    await Future.delayed(const Duration(milliseconds: 550));
+    final res = await AuthService.verifyEmail(
+      email: widget.email,
+      otpCode: code,
+    );
     if (!mounted) return;
     setState(() => _isVerifying = false);
 
-    final title = widget.isPasswordReset
-        ? 'Contraseña actualizada'
-        : 'Correo verificado';
-    final body = widget.isPasswordReset
-        ? 'Tu nueva contraseña ha sido guardada. Ya puedes iniciar sesión con tu cuenta.'
-        : 'Tu cuenta como ${widget.roleTitle ?? 'Usuario'} (${widget.email}) está verificada y lista.';
+    if (res['success'] == true && res['user'] != null) {
+      final userMap = res['user'] as Map<String, dynamic>;
+      _showSuccessDialog(
+        title: 'Correo verificado',
+        body:
+            'Tu cuenta como ${widget.roleTitle ?? 'Usuario'} (${widget.email}) está activa.',
+        buttonLabel: 'Entrar a HoloWear',
+        onConfirm: () {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => MainShellScreen(user: userMap)),
+            (route) => false,
+          );
+        },
+      );
+    } else {
+      _showSnack(res['message'] as String);
+    }
+  }
 
+  void _showSuccessDialog({
+    required String title,
+    required String body,
+    required String buttonLabel,
+    required VoidCallback onConfirm,
+  }) {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -168,11 +213,11 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
           TextButton(
             onPressed: () {
               Navigator.of(ctx).pop();
-              Navigator.of(context).popUntil((route) => route.isFirst);
+              onConfirm();
             },
-            child: const Text(
-              'Ir a Iniciar Sesión',
-              style: TextStyle(
+            child: Text(
+              buttonLabel,
+              style: const TextStyle(
                 color: Color(0xFF1D4ED8),
                 fontWeight: FontWeight.w700,
               ),
@@ -228,9 +273,7 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 22),
-
                   Center(
                     child: Container(
                       width: 68,
@@ -258,9 +301,7 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 20),
-
                   Text(
                     widget.isPasswordReset
                         ? 'Restablece tu contraseña'
@@ -294,9 +335,7 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
                     ),
                     textAlign: TextAlign.center,
                   ),
-
                   const SizedBox(height: 28),
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: List.generate(6, (index) {
@@ -347,7 +386,6 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
                       );
                     }),
                   ),
-
                   if (widget.isPasswordReset) ...[
                     const SizedBox(height: 22),
                     const Text(
@@ -411,9 +449,7 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
                       ),
                     ),
                   ],
-
                   const SizedBox(height: 28),
-
                   Container(
                     height: 52,
                     decoration: BoxDecoration(
@@ -465,9 +501,7 @@ class _VerificationCodeScreenState extends State<VerificationCodeScreen> {
                             ),
                     ),
                   ),
-
                   const SizedBox(height: 20),
-
                   Center(
                     child: _secondsRemaining > 0
                         ? Text(

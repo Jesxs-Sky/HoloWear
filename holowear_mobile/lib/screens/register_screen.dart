@@ -1,19 +1,6 @@
 import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
 import 'verification_code_screen.dart';
-
-class _RoleOption {
-  final String value; // 'creator' | 'workshop' | 'client'
-  final String title;
-  final String description;
-  final IconData icon;
-
-  const _RoleOption({
-    required this.value,
-    required this.title,
-    required this.description,
-    required this.icon,
-  });
-}
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -23,69 +10,34 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  final _step1Key = GlobalKey<FormState>();
-  final _step2Key = GlobalKey<FormState>();
+  int _step = 0;
+  String _selectedRole = 'creator'; // 'creator' | 'workshop' | 'client'
+  bool _obscurePassword = true;
+  bool _isSubmitting = false;
 
-  // Paso 1
-  final _fullNameController = TextEditingController();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  String _selectedRole = 'creator';
-  bool _obscurePassword = true;
-
-  // Paso 2
   final _cityController = TextEditingController();
   final _phoneController = TextEditingController();
+
+  // Campos exclusivos para Taller Textil
   final _workshopNameController = TextEditingController();
   final _addressController = TextEditingController();
   final _descriptionController = TextEditingController();
-  final Set<String> _selectedSpecialties = {'Denim'};
-  bool _acceptedTerms = false;
-
-  int _currentStep = 0;
-
-  static final RegExp _emailRegex =
-      RegExp(r'^[\w\.\-]+@([\w\-]+\.)+[a-zA-Z]{2,4}$');
-
-  static const _creatorRole = _RoleOption(
-    value: 'creator',
-    title: 'Creador',
-    description: 'Escaneo prendas, simulo patrones 3D/AR y cotizo diseños.',
-    icon: Icons.view_in_ar_rounded,
-  );
-
-  static const _workshopRole = _RoleOption(
-    value: 'workshop',
-    title: 'Taller',
-    description: 'Recibo fichas técnicas de corte y confecciono bajo pedido.',
-    icon: Icons.content_cut_rounded,
-  );
-
-  static const _clientRole = _RoleOption(
-    value: 'client',
-    title: 'Cliente',
-    description: 'Exploro el Lookbook y transformo mi ropa con talleres locales.',
-    icon: Icons.eco_outlined,
-  );
+  final Set<String> _selectedSpecialties = {'Upcycling / Parches'};
 
   final List<String> _availableSpecialties = const [
-    'Denim',
-    'Patchwork',
-    'Bordado',
+    'Upcycling / Parches',
+    'Confección a medida',
     'Sastrería',
-    'Zurcido',
-    'Lino y Algodón',
+    'Denim pesado',
+    'Bordado',
   ];
 
   @override
-  void initState() {
-    super.initState();
-    _passwordController.addListener(() => setState(() {}));
-  }
-
-  @override
   void dispose() {
-    _fullNameController.dispose();
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _cityController.dispose();
@@ -96,60 +48,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  int _calculatePasswordStrength(String pwd) {
-    if (pwd.isEmpty) return 0;
-    int score = 0;
-    if (pwd.length >= 8) score++;
-    if (RegExp(r'[A-Z]').hasMatch(pwd) && RegExp(r'[a-z]').hasMatch(pwd)) {
-      score++;
+  String get _roleTitle {
+    switch (_selectedRole) {
+      case 'workshop':
+        return 'Taller Textil';
+      case 'client':
+        return 'Cliente';
+      default:
+        return 'Creador';
     }
-    if (RegExp(r'[0-9]').hasMatch(pwd)) score++;
-    if (RegExp(r'[!@#\$&*~_\-\.]').hasMatch(pwd)) score++;
-    return score.clamp(1, 4);
   }
 
-  void _goToStep2() {
-    FocusScope.of(context).unfocus();
-    if (!_step1Key.currentState!.validate()) return;
-    setState(() => _currentStep = 1);
-  }
-
-  String _getSelectedRoleTitle() {
-    if (_selectedRole == 'workshop') return _workshopRole.title;
-    if (_selectedRole == 'client') return _clientRole.title;
-    return _creatorRole.title;
-  }
-
-  void _submitRegistration() {
-    FocusScope.of(context).unfocus();
-    if (!_step2Key.currentState!.validate()) return;
-
-    if (_selectedRole == 'workshop' && _selectedSpecialties.isEmpty) {
-      _showSnack('Selecciona al menos una especialidad textil para tu taller.');
-      return;
-    }
-
-    if (!_acceptedTerms) {
-      _showSnack('Debes aceptar los términos y el aviso de privacidad.');
-      return;
-    }
-
-    // Navega a la verificación de correo con código OTP de 6 dígitos
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => VerificationCodeScreen(
-          email: _emailController.text.trim(),
-          roleTitle: _getSelectedRoleTitle(),
-          isPasswordReset: false,
-        ),
-      ),
-    );
-  }
-
-  void _showSnack(String message) {
+  void _showSnack(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Text(msg),
         backgroundColor: const Color(0xFF0A1628),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -157,16 +70,91 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  InputDecoration _inputDecoration({
-    required String hint,
-    required IconData icon,
-    Widget? suffix,
-  }) {
+  void _goToStep2() {
+    FocusScope.of(context).unfocus();
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final pwd = _passwordController.text;
+
+    if (name.length < 3) {
+      _showSnack('Ingresa tu nombre completo.');
+      return;
+    }
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      _showSnack('Ingresa un correo electrónico válido.');
+      return;
+    }
+    if (pwd.length < 8 ||
+        !RegExp(r'[A-Za-z]').hasMatch(pwd) ||
+        !RegExp(r'[0-9]').hasMatch(pwd)) {
+      _showSnack('La contraseña debe tener mín. 8 caracteres, letras y números.');
+      return;
+    }
+
+    setState(() => _step = 1);
+  }
+
+  Future<void> _submitRegistration() async {
+    FocusScope.of(context).unfocus();
+    final city = _cityController.text.trim();
+    final phone = _phoneController.text.trim();
+
+    if (city.isEmpty) {
+      _showSnack('Ingresa tu ciudad.');
+      return;
+    }
+
+    Map<String, dynamic>? workshopProfile;
+    if (_selectedRole == 'workshop') {
+      final wName = _workshopNameController.text.trim();
+      final address = _addressController.text.trim();
+      if (wName.isEmpty || address.isEmpty) {
+        _showSnack('Completa el nombre comercial y la dirección del taller.');
+        return;
+      }
+      workshopProfile = {
+        'workshopName': wName,
+        'address': address,
+        'description': _descriptionController.text.trim(),
+        'specialties': _selectedSpecialties.toList(),
+        'isAvailable': true,
+      };
+    }
+
+    setState(() => _isSubmitting = true);
+    final res = await AuthService.register(
+      fullName: _nameController.text.trim(),
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+      role: _selectedRole,
+      city: city,
+      phone: phone,
+      workshopProfile: workshopProfile,
+    );
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (res['success'] == true) {
+      _showSnack(res['message'] as String);
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => VerificationCodeScreen(
+            email: res['email'] as String,
+            roleTitle: _roleTitle,
+            isPasswordReset: false,
+          ),
+        ),
+      );
+    } else {
+      _showSnack(res['message'] as String);
+    }
+  }
+
+  InputDecoration _inputStyle(String hint, IconData icon) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14.5),
-      prefixIcon: Icon(icon, size: 19, color: const Color(0xFF7C8BA1)),
-      suffixIcon: suffix,
+      hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
+      prefixIcon: Icon(icon, size: 20, color: const Color(0xFF7C8BA1)),
       filled: true,
       fillColor: const Color(0xFFF6F9FC),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -178,21 +166,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.6),
       ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDC2626)),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
-      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isWorkshop = _selectedRole == 'workshop';
-
     return Scaffold(
       backgroundColor: const Color(0xFFFFFFFF),
       body: SafeArea(
@@ -202,7 +180,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 390),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
@@ -210,8 +187,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     children: [
                       IconButton(
                         onPressed: () {
-                          if (_currentStep == 1) {
-                            setState(() => _currentStep = 0);
+                          if (_step == 1) {
+                            setState(() => _step = 0);
                           } else {
                             Navigator.of(context).pop();
                           }
@@ -230,65 +207,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                       ),
                       Text(
-                        'Paso ${_currentStep + 1} de 2',
+                        'Paso ${_step + 1} de 2',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF526077),
+                          color: Color(0xFF1D4ED8),
                         ),
                       ),
                     ],
                   ),
-
-                  const SizedBox(height: 14),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: 3.5,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF1D4ED8), Color(0xFF0EA5E9)],
-                            ),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 240),
-                          height: 3.5,
-                          decoration: BoxDecoration(
-                            gradient: _currentStep == 1
-                                ? const LinearGradient(
-                                    colors: [
-                                      Color(0xFF1D4ED8),
-                                      Color(0xFF0EA5E9),
-                                    ],
-                                  )
-                                : null,
-                            color: _currentStep == 1
-                                ? null
-                                : const Color(0xFFE2ECF7),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
-
+                  const SizedBox(height: 18),
                   Text(
-                    _currentStep == 0
-                        ? 'Crea tu cuenta'
-                        : isWorkshop
-                            ? 'Datos de tu taller'
-                            : 'Completa tu perfil',
+                    _step == 0 ? 'Crea tu cuenta' : 'Perfil de $_roleTitle',
                     style: const TextStyle(
-                      fontSize: 25,
+                      fontSize: 26,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.5,
                       color: Color(0xFF0A1628),
@@ -296,437 +228,368 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    _currentStep == 0
-                        ? 'Elige tu perfil dentro de HoloWear y configura tu acceso.'
-                        : isWorkshop
-                            ? 'Esta información permitirá que creadores y clientes encuentren tu taller.'
-                            : 'Indica tu ciudad base para conectarte con talleres cercanos.',
+                    _step == 0
+                        ? 'Selecciona cómo participarás en el ecosistema HoloWear.'
+                        : 'Completa tu ubicación para conectarte con la red local.',
                     style: const TextStyle(
                       fontSize: 14,
-                      height: 1.4,
                       color: Color(0xFF526077),
                     ),
                   ),
+                  const SizedBox(height: 22),
 
-                  const SizedBox(height: 24),
-
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 240),
-                    child: _currentStep == 0
-                        ? _buildStep1Form()
-                        : _buildStep2Form(isWorkshop),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStep1Form() {
-    final strength = _calculatePasswordStrength(_passwordController.text);
-    final strengthLabels = ['', 'Débil', 'Aceptable', 'Segura', 'Muy segura'];
-    final strengthColors = [
-      Colors.transparent,
-      const Color(0xFFDC2626),
-      const Color(0xFFD97706),
-      const Color(0xFF0284C7),
-      const Color(0xFF16A34A),
-    ];
-
-    return Form(
-      key: _step1Key,
-      child: Column(
-        key: const ValueKey('step1'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Tu rol en HoloWear',
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // 2 tarjetas principales lado a lado (Creador / Taller)
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _buildPrimaryRoleCard(_creatorRole)),
-                const SizedBox(width: 12),
-                Expanded(child: _buildPrimaryRoleCard(_workshopRole)),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // Tarjeta horizontal limpia para Cliente
-          _buildSecondaryRoleCard(_clientRole),
-
-          const SizedBox(height: 22),
-
-          const Text(
-            'Nombre completo',
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 7),
-          TextFormField(
-            controller: _fullNameController,
-            textCapitalization: TextCapitalization.words,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-            validator: (v) {
-              if ((v ?? '').trim().length < 3) {
-                return 'Ingresa tu nombre y apellido (mín. 3 caracteres)';
-              }
-              return null;
-            },
-            decoration: _inputDecoration(
-              hint: 'Ej. Ana Sofía Herrera',
-              icon: Icons.person_outline_rounded,
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          const Text(
-            'Correo electrónico',
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 7),
-          TextFormField(
-            controller: _emailController,
-            keyboardType: TextInputType.emailAddress,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-            validator: (v) {
-              final text = (v ?? '').trim();
-              if (text.isEmpty || !_emailRegex.hasMatch(text)) {
-                return 'Ingresa un correo electrónico válido';
-              }
-              return null;
-            },
-            decoration: _inputDecoration(
-              hint: 'nombre@correo.com',
-              icon: Icons.mail_outline_rounded,
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          const Text(
-            'Contraseña',
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 7),
-          TextFormField(
-            controller: _passwordController,
-            obscureText: _obscurePassword,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-            validator: (v) {
-              final text = v ?? '';
-              if (text.length < 8 ||
-                  !RegExp(r'[A-Za-z]').hasMatch(text) ||
-                  !RegExp(r'[0-9]').hasMatch(text)) {
-                return 'Usa mín. 8 caracteres con letras y números';
-              }
-              return null;
-            },
-            decoration: _inputDecoration(
-              hint: 'Mínimo 8 caracteres',
-              icon: Icons.lock_outline_rounded,
-              suffix: IconButton(
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 20,
-                  color: const Color(0xFF7C8BA1),
-                ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-            ),
-          ),
-
-          if (_passwordController.text.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                ...List.generate(4, (i) {
-                  return Expanded(
-                    child: Container(
-                      height: 3,
-                      margin: EdgeInsets.only(right: i < 3 ? 5 : 0),
-                      decoration: BoxDecoration(
-                        color: i < strength
-                            ? strengthColors[strength]
-                            : const Color(0xFFE2ECF7),
-                        borderRadius: BorderRadius.circular(2),
+                  if (_step == 0) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _RoleCard(
+                            title: 'Creador',
+                            subtitle: 'Escaneo AR y diseño 3D',
+                            icon: Icons.view_in_ar_rounded,
+                            selected: _selectedRole == 'creator',
+                            onTap: () =>
+                                setState(() => _selectedRole = 'creator'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _RoleCard(
+                            title: 'Taller',
+                            subtitle: 'Corte y confección local',
+                            icon: Icons.content_cut_rounded,
+                            selected: _selectedRole == 'workshop',
+                            onTap: () =>
+                                setState(() => _selectedRole = 'workshop'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _RoleCard(
+                      title: 'Cliente',
+                      subtitle: 'Transforma tus prendas con talleres locales',
+                      icon: Icons.checkroom_rounded,
+                      selected: _selectedRole == 'client',
+                      horizontal: true,
+                      onTap: () => setState(() => _selectedRole = 'client'),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Nombre completo',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
                       ),
                     ),
-                  );
-                }),
-                const SizedBox(width: 10),
-                Text(
-                  strengthLabels[strength],
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: strengthColors[strength],
-                  ),
-                ),
-              ],
-            ),
-          ],
-
-          const SizedBox(height: 24),
-
-          Container(
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [Color(0xFF1D4ED8), Color(0xFF0284C7)],
-              ),
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x2E1D4ED8),
-                  blurRadius: 14,
-                  offset: Offset(0, 5),
-                ),
-              ],
-            ),
-            child: ElevatedButton(
-              onPressed: _goToStep2,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Continuar',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
-                  ),
-                  SizedBox(width: 8),
-                  Icon(Icons.arrow_forward_rounded, size: 18),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _nameController,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: _inputStyle(
+                        'Ej. Sofía Ramírez',
+                        Icons.person_outline_rounded,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Correo electrónico',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: _inputStyle(
+                        'correo@ejemplo.com',
+                        Icons.mail_outline_rounded,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Contraseña',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      decoration: _inputStyle(
+                        'Mín. 8 caracteres, letras y números',
+                        Icons.lock_outline_rounded,
+                      ).copyWith(
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 20,
+                            color: const Color(0xFF7C8BA1),
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    _PrimaryGradientButton(
+                      label: 'Continuar',
+                      onPressed: _goToStep2,
+                    ),
+                  ] else ...[
+                    const Text(
+                      'Ciudad',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _cityController,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: _inputStyle(
+                        'Ej. León, Guanajuato',
+                        Icons.location_on_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      _selectedRole == 'workshop'
+                          ? 'Teléfono / WhatsApp del taller'
+                          : 'Teléfono (opcional)',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      decoration: _inputStyle(
+                        '462 000 0000',
+                        Icons.phone_outlined,
+                      ),
+                    ),
+                    if (_selectedRole == 'workshop') ...[
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Nombre comercial del taller',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _workshopNameController,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: _inputStyle(
+                          'Ej. Taller Textil El Telar',
+                          Icons.storefront_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Dirección del taller',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _addressController,
+                        decoration: _inputStyle(
+                          'Calle, número y colonia',
+                          Icons.map_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Especialidades',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _availableSpecialties.map((spec) {
+                          final active = _selectedSpecialties.contains(spec);
+                          return FilterChip(
+                            label: Text(spec),
+                            selected: active,
+                            selectedColor: const Color(0xFFEFF6FF),
+                            checkmarkColor: const Color(0xFF1D4ED8),
+                            labelStyle: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight:
+                                  active ? FontWeight.w600 : FontWeight.w500,
+                              color: active
+                                  ? const Color(0xFF1D4ED8)
+                                  : const Color(0xFF526077),
+                            ),
+                            side: BorderSide(
+                              color: active
+                                  ? const Color(0xFF1D4ED8)
+                                  : const Color(0xFFD6E4F5),
+                            ),
+                            onSelected: (val) {
+                              setState(() {
+                                if (val) {
+                                  _selectedSpecialties.add(spec);
+                                } else if (_selectedSpecialties.length > 1) {
+                                  _selectedSpecialties.remove(spec);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Descripción breve (opcional)',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _descriptionController,
+                        maxLines: 2,
+                        decoration: _inputStyle(
+                          'Maquinaria, experiencia o tiempos de entrega...',
+                          Icons.notes_rounded,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 26),
+                    _PrimaryGradientButton(
+                      label: 'Crear cuenta y verificar correo',
+                      isLoading: _isSubmitting,
+                      onPressed: _submitRegistration,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
+}
 
-  Widget _buildPrimaryRoleCard(_RoleOption role) {
-    final selected = _selectedRole == role.value;
+class _RoleCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final bool horizontal;
+  final VoidCallback onTap;
 
+  const _RoleCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+    this.horizontal = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => setState(() => _selectedRole = role.value),
+      onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          gradient: selected
-              ? const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFFEFF6FF), Color(0xFFFFFFFF)],
-                )
-              : null,
-          color: selected ? null : const Color(0xFFF6F9FC),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected
-                ? const Color(0xFF1D4ED8)
-                : const Color(0xFFD6E4F5),
-            width: selected ? 1.8 : 1.0,
-          ),
-          boxShadow: selected
-              ? const [
-                  BoxShadow(
-                    color: Color(0x1A1D4ED8),
-                    blurRadius: 14,
-                    offset: Offset(0, 5),
-                  ),
-                ]
-              : null,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    gradient: selected
-                        ? const LinearGradient(
-                            colors: [Color(0xFF1D4ED8), Color(0xFF0284C7)],
-                          )
-                        : null,
-                    color: selected ? null : const Color(0xFFE8F1FC),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Icon(
-                    role.icon,
-                    size: 19,
-                    color: selected
-                        ? Colors.white
-                        : const Color(0xFF1D4ED8),
-                  ),
-                ),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? const Color(0xFF1D4ED8)
-                        : Colors.transparent,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: selected
-                          ? const Color(0xFF1D4ED8)
-                          : const Color(0xFFCBD5E1),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: selected
-                      ? const Icon(
-                          Icons.check_rounded,
-                          size: 13,
-                          color: Colors.white,
-                        )
-                      : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              role.title,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF0A1628),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              role.description,
-              style: const TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                color: Color(0xFF526077),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSecondaryRoleCard(_RoleOption role) {
-    final selected = _selectedRole == role.value;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedRole = role.value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(
-          gradient: selected
-              ? const LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [Color(0xFFEFF6FF), Color(0xFFFFFFFF)],
-                )
-              : null,
-          color: selected ? null : const Color(0xFFF6F9FC),
+          color: selected ? const Color(0xFFEFF6FF) : const Color(0xFFF6F9FC),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected
-                ? const Color(0xFF1D4ED8)
-                : const Color(0xFFD6E4F5),
-            width: selected ? 1.8 : 1.0,
+            color: selected ? const Color(0xFF1D4ED8) : const Color(0xFFD6E4F5),
+            width: selected ? 1.6 : 1.0,
           ),
-          boxShadow: selected
-              ? const [
-                  BoxShadow(
-                    color: Color(0x1A1D4ED8),
-                    blurRadius: 14,
-                    offset: Offset(0, 5),
-                  ),
-                ]
-              : null,
         ),
-        child: Row(
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                gradient: selected
-                    ? const LinearGradient(
-                        colors: [Color(0xFF1D4ED8), Color(0xFF0284C7)],
-                      )
-                    : null,
-                color: selected ? null : const Color(0xFFE8F1FC),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Icon(
-                role.icon,
-                size: 19,
-                color: selected ? Colors.white : const Color(0xFF1D4ED8),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+        child: horizontal
+            ? Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 24,
+                    color: selected
+                        ? const Color(0xFF1D4ED8)
+                        : const Color(0xFF526077),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0A1628),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF526077),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Icon(
+                    icon,
+                    size: 24,
+                    color: selected
+                        ? const Color(0xFF1D4ED8)
+                        : const Color(0xFF526077),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
-                    role.title,
+                    title,
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF0A1628),
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
-                    role.description,
+                    subtitle,
                     style: const TextStyle(
                       fontSize: 12,
                       height: 1.3,
@@ -735,316 +598,67 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0xFF1D4ED8)
-                    : Colors.transparent,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected
-                      ? const Color(0xFF1D4ED8)
-                      : const Color(0xFFCBD5E1),
-                  width: 1.5,
-                ),
-              ),
-              child: selected
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 13,
-                      color: Colors.white,
-                    )
-                  : null,
-            ),
-          ],
-        ),
       ),
     );
   }
+}
 
-  Widget _buildStep2Form(bool isWorkshop) {
-    final ctaLabel = _selectedRole == 'workshop'
-        ? 'Registrar Taller'
-        : _selectedRole == 'client'
-            ? 'Crear cuenta de Cliente'
-            : 'Crear cuenta de Creador';
+class _PrimaryGradientButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+  final bool isLoading;
 
-    return Form(
-      key: _step2Key,
-      child: Column(
-        key: const ValueKey('step2'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Ciudad',
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
-            ),
+  const _PrimaryGradientButton({
+    required this.label,
+    required this.onPressed,
+    this.isLoading = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 52,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xFF1D4ED8), Color(0xFF0284C7)],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2E1D4ED8),
+            blurRadius: 14,
+            offset: Offset(0, 5),
           ),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _cityController,
-            textCapitalization: TextCapitalization.words,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-            validator: (v) {
-              if ((v ?? '').trim().length < 3) {
-                return 'Indica tu ciudad base';
-              }
-              return null;
-            },
-            decoration: _inputDecoration(
-              hint: 'Ej. Valle de Santiago, Gto.',
-              icon: Icons.location_city_outlined,
-            ),
+        ],
+      ),
+      child: ElevatedButton(
+        onPressed: isLoading ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-
-          const SizedBox(height: 18),
-
-          Text(
-            isWorkshop
-                ? 'Teléfono o WhatsApp del taller'
-                : 'Teléfono o WhatsApp (opcional)',
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _phoneController,
-            keyboardType: TextInputType.phone,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-            validator: (v) {
-              final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-              if (isWorkshop && digits.length < 10) {
-                return 'Ingresa un número de contacto a 10 dígitos';
-              }
-              if (!isWorkshop && digits.isNotEmpty && digits.length < 10) {
-                return 'Si agregas teléfono, incluye los 10 dígitos';
-              }
-              return null;
-            },
-            decoration: _inputDecoration(
-              hint: '456 123 4567',
-              icon: Icons.phone_outlined,
-            ),
-          ),
-
-          if (isWorkshop) ...[
-            const SizedBox(height: 22),
-            const Divider(color: Color(0xFFE2ECF7)),
-            const SizedBox(height: 18),
-
-            const Text(
-              'Nombre comercial del taller',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _workshopNameController,
-              textCapitalization: TextCapitalization.words,
-              style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-              validator: (v) {
-                if (isWorkshop && (v ?? '').trim().length < 3) {
-                  return 'Ingresa el nombre de tu taller o sastrería';
-                }
-                return null;
-              },
-              decoration: _inputDecoration(
-                hint: 'Ej. Sastrería Méndez',
-                icon: Icons.storefront_outlined,
-              ),
-            ),
-
-            const SizedBox(height: 18),
-
-            const Text(
-              'Dirección o zona de entrega',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _addressController,
-              style: const TextStyle(fontSize: 15, color: Color(0xFF0A1628)),
-              validator: (v) {
-                if (isWorkshop && (v ?? '').trim().length < 5) {
-                  return 'Indica la dirección o zona de recepción';
-                }
-                return null;
-              },
-              decoration: _inputDecoration(
-                hint: 'Calle, número y colonia',
-                icon: Icons.place_outlined,
-              ),
-            ),
-
-            const SizedBox(height: 18),
-
-            const Text(
-              'Especialidades textiles',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _availableSpecialties.map((spec) {
-                final active = _selectedSpecialties.contains(spec);
-                return FilterChip(
-                  label: Text(spec),
-                  selected: active,
-                  onSelected: (val) {
-                    setState(() {
-                      if (val) {
-                        _selectedSpecialties.add(spec);
-                      } else {
-                        _selectedSpecialties.remove(spec);
-                      }
-                    });
-                  },
-                  selectedColor: const Color(0xFFEFF6FF),
-                  backgroundColor: const Color(0xFFF6F9FC),
-                  checkmarkColor: const Color(0xFF1D4ED8),
-                  labelStyle: TextStyle(
-                    fontSize: 13,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    color: active
-                        ? const Color(0xFF1D4ED8)
-                        : const Color(0xFF526077),
-                  ),
-                  side: BorderSide(
-                    color: active
-                        ? const Color(0xFF1D4ED8)
-                        : const Color(0xFFD6E4F5),
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                );
-              }).toList(),
-            ),
-
-            const SizedBox(height: 18),
-
-            const Text(
-              'Descripción o maquinaria (opcional)',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _descriptionController,
-              maxLines: 2,
-              style: const TextStyle(fontSize: 14.5, color: Color(0xFF0A1628)),
-              decoration: _inputDecoration(
-                hint: 'Ej. Recta industrial, overlock y mezclilla',
-                icon: Icons.notes_rounded,
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 18),
-
-          InkWell(
-            onTap: () => setState(() => _acceptedTerms = !_acceptedTerms),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: Checkbox(
-                      value: _acceptedTerms,
-                      activeColor: const Color(0xFF1D4ED8),
-                      side: const BorderSide(color: Color(0xFFCBD5E1)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      onChanged: (v) =>
-                          setState(() => _acceptedTerms = v ?? false),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Acepto los Términos de Uso y el Aviso de Privacidad sobre el análisis de prendas.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.35,
-                        color: Color(0xFF526077),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 22),
-
-          Container(
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [Color(0xFF1D4ED8), Color(0xFF0284C7)],
-              ),
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x2E1D4ED8),
-                  blurRadius: 14,
-                  offset: Offset(0, 5),
+        ),
+        child: isLoading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: Colors.white,
                 ),
-              ],
-            ),
-            child: ElevatedButton(
-              onPressed: _submitRegistration,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Text(
-                ctaLabel,
+              )
+            : Text(
+                label,
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-          ),
-        ],
       ),
     );
   }

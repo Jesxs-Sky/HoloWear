@@ -23,6 +23,10 @@ app.get('/', (req, res) => {
 // Importa y usa las rutas de proyectos
 app.use('/api/projects', require('./routes/projectRoutes'));
 
+// Rutas de la API
+app.use('/api/projects', require('./routes/projectRoutes'));
+app.use('/api/auth', require('./routes/authRoutes'));
+
 // Iniciar el servidor
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
