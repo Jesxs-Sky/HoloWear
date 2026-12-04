@@ -12,6 +12,23 @@ class AuthService {
   static const String _tokenKey = 'holowear_jwt_token';
   static const String _userKey = 'holowear_user_data';
 
+  static bool _isRequestOk(http.Response response, JsonMap data) {
+    final httpOk = response.statusCode >= 200 && response.statusCode < 300;
+    if (!httpOk) return false;
+    if (data.containsKey('success')) return data['success'] == true;
+    if (data.containsKey('ok')) return data['ok'] == true;
+    return true;
+  }
+
+  static JsonMap _decodeBody(String body) {
+    if (body.isEmpty) return {};
+    try {
+      return jsonDecode(body) as JsonMap;
+    } catch (_) {
+      return {};
+    }
+  }
+
   static Future<void> saveSession(
     String token,
     JsonMap user,
@@ -49,30 +66,40 @@ class AuthService {
     JsonMap? workshopProfile,
   }) async {
     try {
+      final JsonMap body = {
+        'fullName': fullName,
+        'email': email,
+        'password': password,
+        'role': role,
+        'city': city,
+      };
+      if (phone != null && phone.isNotEmpty) {
+        body['phone'] = phone;
+      }
+      if (workshopProfile != null) {
+        body['workshopProfile'] = workshopProfile;
+      }
+
       final response = await http
           .post(
             Uri.parse('$baseUrl/register'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'fullName': fullName,
-              'email': email,
-              'password': password,
-              'role': role,
-              'city': city,
-              if (phone != null && phone.isNotEmpty) 'phone': phone,
-              if (workshopProfile != null) 'workshopProfile': workshopProfile,
-            }),
+            body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 12));
 
-      final data = jsonDecode(response.body) as JsonMap;
+      final data = _decodeBody(response.body);
+      final ok = _isRequestOk(response, data);
+
       return {
-        'success': response.statusCode == 201 && data['success'] == true,
+        'ok': ok,
+        'success': ok,
         'message': data['message'] ?? 'Error al registrar cuenta.',
         'email': data['email'] ?? email,
       };
     } catch (e) {
       return {
+        'ok': false,
         'success': false,
         'message':
             'No se pudo conectar con el servidor. Verifica Node.js y adb reverse.',
@@ -93,8 +120,8 @@ class AuthService {
           )
           .timeout(const Duration(seconds: 12));
 
-      final data = jsonDecode(response.body) as JsonMap;
-      final ok = response.statusCode == 200 && data['success'] == true;
+      final data = _decodeBody(response.body);
+      final ok = _isRequestOk(response, data);
 
       if (ok && data['token'] != null && data['user'] != null) {
         await saveSession(
@@ -104,19 +131,21 @@ class AuthService {
       }
 
       return {
+        'ok': ok,
         'success': ok,
         'message': data['message'] ?? 'No se pudo verificar el código.',
         'user': data['user'],
       };
     } catch (e) {
       return {
+        'ok': false,
         'success': false,
         'message': 'Error de conexión con el servidor.',
       };
     }
   }
 
-  static Future<JsonMap> resendOtp({
+  static Future<JsonMap> resendVerificationCode({
     required String email,
     bool isPasswordReset = false,
   }) async {
@@ -132,17 +161,31 @@ class AuthService {
           )
           .timeout(const Duration(seconds: 12));
 
-      final data = jsonDecode(response.body) as JsonMap;
+      final data = _decodeBody(response.body);
+      final ok = _isRequestOk(response, data);
+
       return {
-        'success': response.statusCode == 200 && data['success'] == true,
+        'ok': ok,
+        'success': ok,
         'message': data['message'] ?? 'No se pudo reenviar el código.',
       };
     } catch (e) {
       return {
+        'ok': false,
         'success': false,
         'message': 'Error de conexión con el servidor.',
       };
     }
+  }
+
+  static Future<JsonMap> resendOtp({
+    required String email,
+    bool isPasswordReset = false,
+  }) {
+    return resendVerificationCode(
+      email: email,
+      isPasswordReset: isPasswordReset,
+    );
   }
 
   static Future<JsonMap> login({
@@ -158,8 +201,8 @@ class AuthService {
           )
           .timeout(const Duration(seconds: 12));
 
-      final data = jsonDecode(response.body) as JsonMap;
-      final ok = response.statusCode == 200 && data['success'] == true;
+      final data = _decodeBody(response.body);
+      final ok = _isRequestOk(response, data);
 
       if (ok && data['token'] != null && data['user'] != null) {
         await saveSession(
@@ -169,6 +212,7 @@ class AuthService {
       }
 
       return {
+        'ok': ok,
         'success': ok,
         'needsVerification': data['needsVerification'] == true,
         'email': data['email'] ?? email,
@@ -177,6 +221,7 @@ class AuthService {
       };
     } catch (e) {
       return {
+        'ok': false,
         'success': false,
         'message':
             'No se pudo conectar con el servidor. Verifica Node.js y adb reverse.',
@@ -196,13 +241,17 @@ class AuthService {
           )
           .timeout(const Duration(seconds: 12));
 
-      final data = jsonDecode(response.body) as JsonMap;
+      final data = _decodeBody(response.body);
+      final ok = _isRequestOk(response, data);
+
       return {
-        'success': response.statusCode == 200 && data['success'] == true,
+        'ok': ok,
+        'success': ok,
         'message': data['message'] ?? 'No se pudo enviar el código.',
       };
     } catch (e) {
       return {
+        'ok': false,
         'success': false,
         'message': 'Error de conexión con el servidor.',
       };
@@ -227,13 +276,17 @@ class AuthService {
           )
           .timeout(const Duration(seconds: 12));
 
-      final data = jsonDecode(response.body) as JsonMap;
+      final data = _decodeBody(response.body);
+      final ok = _isRequestOk(response, data);
+
       return {
-        'success': response.statusCode == 200 && data['success'] == true,
+        'ok': ok,
+        'success': ok,
         'message': data['message'] ?? 'No se pudo actualizar la contraseña.',
       };
     } catch (e) {
       return {
+        'ok': false,
         'success': false,
         'message': 'Error de conexión con el servidor.',
       };

@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import '../services/auth_service.dart';
-import 'dashboard/main_shell_screen.dart';
 import 'login_screen.dart';
 
 const String kBrandSymbolPath = 'assets/images/holowear-symbol-color-512px.png';
@@ -34,7 +32,7 @@ class _SplashScreenState extends State<SplashScreen>
       curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
     );
 
-    _emblemScale = Tween<double>(begin: 0.92, end: 1.0).animate(
+    _emblemScale = Tween<double>(begin: 0.90, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
         curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
@@ -43,31 +41,24 @@ class _SplashScreenState extends State<SplashScreen>
 
     _scanLineProgress = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.25, 0.80, curve: Curves.easeInOut),
+      curve: const Interval(0.22, 0.82, curve: Curves.easeInOut),
     );
 
     _wordmarkFade = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.45, 0.90, curve: Curves.easeOut),
+      curve: const Interval(0.45, 0.92, curve: Curves.easeOut),
     );
 
     _controller.forward();
 
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
-        Future.delayed(const Duration(milliseconds: 220), () async {
+        Future.delayed(const Duration(milliseconds: 220), () {
           if (!mounted) return;
-          final session = await AuthService.getSavedSession();
-          if (!mounted) return;
-
-          final Widget nextScreen = session != null
-              ? MainShellScreen(user: session['user'] as Map<String, dynamic>)
-              : const LoginScreen();
-
           Navigator.of(context).pushReplacement(
             PageRouteBuilder(
               transitionDuration: const Duration(milliseconds: 600),
-              pageBuilder: (_, _, _) => nextScreen,
+              pageBuilder: (_, _, _) => const LoginScreen(),
               transitionsBuilder: (_, animation, _, child) {
                 return FadeTransition(
                   opacity: CurvedAnimation(
@@ -94,38 +85,75 @@ class _SplashScreenState extends State<SplashScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFFFFFFF),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FadeTransition(
-              opacity: _emblemFade,
-              child: ScaleTransition(
-                scale: _emblemScale,
-                child: Hero(
-                  tag: 'holowear-brand-emblem',
-                  child: BrandEmblem(
-                    scanAnimation: _scanLineProgress,
-                    size: 88,
+      body: Stack(
+        children: [
+          Positioned(
+            top: -80,
+            right: -60,
+            child: IgnorePointer(
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFF0EA5E9).withAlpha(35),
+                      const Color(0xFF0EA5E9).withAlpha(0),
+                    ],
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 18),
-            FadeTransition(
-              opacity: _wordmarkFade,
-              child: const Text(
-                'HoloWear',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
-                  color: Color(0xFF0A1628),
+          ),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FadeTransition(
+                  opacity: _emblemFade,
+                  child: ScaleTransition(
+                    scale: _emblemScale,
+                    child: Hero(
+                      tag: 'holowear-brand-emblem',
+                      child: BrandEmblem(
+                        scanAnimation: _scanLineProgress,
+                        size: 92,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 20),
+                FadeTransition(
+                  opacity: _wordmarkFade,
+                  child: const Column(
+                    children: [
+                      Text(
+                        'HoloWear',
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
+                          color: Color(0xFF0A1628),
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'SUPRARRECICLAJE · AR',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 2.2,
+                          color: Color(0xFF0284C7),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -138,38 +166,50 @@ class BrandEmblem extends StatelessWidget {
   const BrandEmblem({
     super.key,
     this.scanAnimation,
-    this.size = 64,
+    this.size = 72,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: size + 14,
-      height: size + 14,
+      width: size + 18,
+      height: size + 18,
       child: Stack(
         alignment: Alignment.center,
         children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x1F0EA5E9),
+                  blurRadius: 24,
+                  spreadRadius: 2,
+                  offset: Offset(0, 8),
+                ),
+              ],
+            ),
+          ),
           CustomPaint(
-            size: Size(size + 14, size + 14),
+            size: Size(size + 18, size + 18),
             painter: _ViewfinderCornersPainter(
-              color: const Color(0xFF1D4ED8).withAlpha(115),
+              color: const Color(0xFF0EA5E9).withAlpha(150),
             ),
           ),
           Container(
             width: size,
             height: size,
-            padding: EdgeInsets.all(size * 0.20),
+            padding: EdgeInsets.all(size * 0.18),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFFFFF),
-              borderRadius: BorderRadius.circular(16),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFFFFFFF), Color(0xFFF4F8FD)],
+              ),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0xFFD6E4F5)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x120EA5E9),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
@@ -183,7 +223,7 @@ class BrandEmblem extends StatelessWidget {
                       child: Icon(
                         Icons.view_in_ar_rounded,
                         color: Color(0xFF1D4ED8),
-                        size: 28,
+                        size: 30,
                       ),
                     ),
                   ),
@@ -198,13 +238,20 @@ class BrandEmblem extends StatelessWidget {
                         return Align(
                           alignment: Alignment(0, (v * 2) - 1),
                           child: Container(
-                            height: 2,
+                            height: 2.5,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0EA5E9).withAlpha(190),
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0x000EA5E9),
+                                  Color(0xFF0EA5E9),
+                                  Color(0xFF1D4ED8),
+                                  Color(0x000EA5E9),
+                                ],
+                              ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF0EA5E9).withAlpha(90),
-                                  blurRadius: 6,
+                                  color: const Color(0xFF0EA5E9).withAlpha(110),
+                                  blurRadius: 8,
                                 ),
                               ],
                             ),
@@ -232,11 +279,11 @@ class _ViewfinderCornersPainter extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round;
 
-    const len = 8.0;
-    const r = 5.0;
+    const len = 10.0;
+    const r = 6.0;
     final w = size.width;
     final h = size.height;
 
