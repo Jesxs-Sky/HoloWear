@@ -7,54 +7,119 @@ typedef JsonMap = Map<String, dynamic>;
 typedef JsonList = List<JsonMap>;
 
 class WorkspaceService {
-  static const String _projectsKey = 'hw_workspace_projects_v1';
-  static const String _ordersKey = 'hw_workspace_orders_v1';
+  static const String _projectsKey = 'hw_workspace_projects_v2';
+  static const String _ordersKey = 'hw_workspace_orders_v2';
 
   static String get _apiRoot =>
       AuthService.baseUrl.replaceFirst('/api/auth', '');
 
+  static Future<String?> _getToken() async {
+    final session = await AuthService.getSavedSession();
+    return session?['token']?.toString();
+  }
+
+  static Map<String, String> _authHeaders(String token) => {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+
+  static String _statusToSpanish(String status) {
+    switch (status) {
+      case 'sewing':
+        return 'Confeccionando';
+      case 'ready':
+      case 'delivered':
+        return 'Lista para entrega';
+      case 'cutting':
+      case 'accepted':
+      case 'quoting':
+      default:
+        return 'En corte';
+    }
+  }
+
+  static String _spanishToStatus(String stage) {
+    switch (stage) {
+      case 'Confeccionando':
+        return 'sewing';
+      case 'Lista para entrega':
+        return 'ready';
+      case 'En corte':
+      default:
+        return 'cutting';
+    }
+  }
+
+  static JsonMap _mapProjectFromApi(JsonMap raw) {
+    final arScan = raw['arScan'] is Map
+        ? JsonMap.from(raw['arScan'] as Map)
+        : <String, dynamic>{};
+    final status = (raw['status'] ?? 'draft').toString();
+
+    return {
+      '_id': raw['_id']?.toString(),
+      'id': (raw['folio'] ?? raw['_id'] ?? 'HW-001').toString(),
+      'title': (raw['name'] ?? 'Proyecto AR').toString(),
+      'material': (arScan['detectedMaterial'] ?? 'Mezclilla').toString(),
+      'threadColor': (arScan['threadColor'] ?? 'Índigo').toString(),
+      'completed': status == 'completed' || status == 'Terminado',
+      'rescued': arScan['rescuedPercentage'] ??
+          raw['recycledFabricPercentage'] ??
+          85,
+      'water': arScan['waterSavedLiters'] ?? 2100,
+      'scrapHint': (arScan['scrapHint'] ?? 'Corte AR verificado').toString(),
+    };
+  }
+
+  static JsonMap _mapOrderFromApi(JsonMap raw) {
+    final status = (raw['orderStatus'] ?? 'cutting').toString();
+    return {
+      '_id': raw['_id']?.toString(),
+      'folio': (raw['folio'] ?? 'ORD-101').toString(),
+      'garment': (raw['garmentTitle'] ?? 'Prenda AR').toString(),
+      'client': (raw['clientName'] ?? 'Cliente').toString(),
+      'workshop': (raw['workshopName'] ?? 'Taller local').toString(),
+      'stage': _statusToSpanish(status),
+      'price': raw['agreedPrice'] ?? 520,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // PROYECTOS (Creador -> MongoDB /api/projects)
+  // ---------------------------------------------------------------------------
+
   static Future<JsonList> loadProjects() async {
+    final token = await _getToken();
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await http
+            .get(
+              Uri.parse('$_apiRoot/api/projects'),
+              headers: _authHeaders(token),
+            )
+            .timeout(const Duration(seconds: 6));
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as JsonMap;
+          final rawList = (data['projects'] as List<dynamic>? ?? []);
+          final mapped = rawList
+              .map((e) => _mapProjectFromApi(JsonMap.from(e as Map)))
+              .toList();
+          await saveProjects(mapped);
+          return mapped;
+        }
+      } catch (_) {}
+    }
+
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_projectsKey);
-    if (raw != null && raw.isNotEmpty) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
+    final cached = prefs.getString(_projectsKey);
+    if (cached != null && cached.isNotEmpty) {
+      final decoded = jsonDecode(cached) as List<dynamic>;
       return decoded.map((e) => JsonMap.from(e as Map)).toList();
     }
 
-    final defaults = <JsonMap>[
-      {
-        'id': 'HW-088',
-        'title': 'Chaqueta Denim Patchwork',
-        'material': 'Mezclilla pesada',
-        'threadColor': 'Índigo',
-        'completed': true,
-        'rescued': 88,
-        'water': 2150,
-        'scrapHint': '2 retazos > 10x10 cm aprovechados',
-      },
-      {
-        'id': 'HW-091',
-        'title': 'Pantalón Cargo Oversize',
-        'material': 'Gabardina orgánica',
-        'threadColor': 'Ocre',
-        'completed': false,
-        'rescued': 82,
-        'water': 1420,
-        'scrapHint': 'Retazos sugeridos: Bolsillo lateral + Parches',
-      },
-      {
-        'id': 'HW-094',
-        'title': 'Camisa Lino Crop',
-        'material': 'Lino natural',
-        'threadColor': 'Oliva',
-        'completed': true,
-        'rescued': 91,
-        'water': 1890,
-        'scrapHint': 'Pasaporte QR emitido · Cero residuos',
-      },
-    ];
-    await saveProjects(defaults);
-    return defaults;
+    return <JsonMap>[];
   }
 
   static Future<void> saveProjects(JsonList projects) async {
@@ -63,75 +128,129 @@ class WorkspaceService {
   }
 
   static Future<void> addProject(JsonMap project) async {
-    final current = await loadProjects();
-    current.insert(0, project);
-    await saveProjects(current);
+    JsonMap toStore = JsonMap.from(project);
+    final token = await _getToken();
 
-    try {
-      final session = await AuthService.getSavedSession();
-      final token = session?['token']?.toString();
-      if (token != null && token.isNotEmpty) {
-        await http
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await http
             .post(
               Uri.parse('$_apiRoot/api/projects'),
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
+              headers: _authHeaders(token),
               body: jsonEncode({
+                'folio': project['id'],
                 'name': project['title'],
                 'status': project['completed'] == true ? 'completed' : 'draft',
+                'recycledFabricPercentage': project['rescued'] ?? 85,
                 'arScan': {
-                  'detectedMaterial': project['material'],
+                  'detectedMaterial': project['material'] ?? 'Mezclilla',
+                  'threadColor': project['threadColor'] ?? 'Índigo',
+                  'rescuedPercentage': project['rescued'] ?? 85,
+                  'waterSavedLiters': project['water'] ?? 2100,
+                  'scrapHint': project['scrapHint'] ?? '',
                 },
               }),
             )
-            .timeout(const Duration(seconds: 3));
+            .timeout(const Duration(seconds: 6));
+
+        if (response.statusCode == 201) {
+          final data = jsonDecode(response.body) as JsonMap;
+          if (data['project'] is Map) {
+            toStore = _mapProjectFromApi(
+              JsonMap.from(data['project'] as Map),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    final current = await loadProjects();
+    final alreadyExists = toStore['_id'] != null &&
+        current.any((item) => item['_id'] == toStore['_id']);
+    if (!alreadyExists) {
+      current.insert(0, toStore);
+      await saveProjects(current);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // TALLERES Y ÓRDENES (Cliente <-> Taller -> MongoDB /api/orders)
+  // ---------------------------------------------------------------------------
+
+  static Future<JsonList> loadWorkshops() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$_apiRoot/api/orders/workshops'))
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as JsonMap;
+        final rawList = (data['workshops'] as List<dynamic>? ?? []);
+        return rawList.map((e) => JsonMap.from(e as Map)).toList();
       }
     } catch (_) {}
+
+    return <JsonMap>[];
   }
 
   static Future<JsonList> loadOrders() async {
+    final token = await _getToken();
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await http
+            .get(
+              Uri.parse('$_apiRoot/api/orders'),
+              headers: _authHeaders(token),
+            )
+            .timeout(const Duration(seconds: 6));
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as JsonMap;
+          final rawList = (data['orders'] as List<dynamic>? ?? []);
+          final mapped = rawList
+              .map((e) => _mapOrderFromApi(JsonMap.from(e as Map)))
+              .toList();
+          await saveOrders(mapped);
+          return mapped;
+        }
+      } catch (_) {}
+    }
+
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_ordersKey);
-    if (raw != null && raw.isNotEmpty) {
-      final decoded = jsonDecode(raw) as List<dynamic>;
+    final cached = prefs.getString(_ordersKey);
+    if (cached != null && cached.isNotEmpty) {
+      final decoded = jsonDecode(cached) as List<dynamic>;
       return decoded.map((e) => JsonMap.from(e as Map)).toList();
     }
 
-    final defaults = <JsonMap>[
-      {
-        'folio': 'ORD-104',
-        'garment': 'Chaqueta Denim Patchwork',
-        'client': 'Ana Sofía Herrera',
-        'workshop': 'Taller de Confección El Hilván',
-        'stage': 'En corte',
-        'price': 540,
-      },
-      {
-        'folio': 'ORD-102',
-        'garment': 'Saco Sastre Entallado',
-        'client': 'Carlos Mendoza',
-        'workshop': 'Sastrería Moderna del Bajío',
-        'stage': 'Confeccionando',
-        'price': 680,
-      },
-      {
-        'folio': 'ORD-099',
-        'garment': 'Chaleco Mezclilla Cero Residuos',
-        'client': 'Lucía Ramírez',
-        'workshop': 'Atelier Puntada Abierta',
-        'stage': 'Lista para entrega',
-        'price': 490,
-      },
-    ];
-    await saveOrders(defaults);
-    return defaults;
+    return <JsonMap>[];
   }
 
   static Future<void> saveOrders(JsonList orders) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_ordersKey, jsonEncode(orders));
+
+    final token = await _getToken();
+    if (token == null || token.isEmpty) return;
+
+    for (final order in orders) {
+      final mongoId = order['_id']?.toString();
+      if (mongoId != null && mongoId.isNotEmpty) {
+        try {
+          await http
+              .patch(
+                Uri.parse('$_apiRoot/api/orders/$mongoId/status'),
+                headers: _authHeaders(token),
+                body: jsonEncode({
+                  'orderStatus':
+                      _spanishToStatus((order['stage'] ?? 'En corte').toString()),
+                }),
+              )
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {}
+      }
+    }
   }
 
   static Future<void> createOrderRequest({
@@ -139,17 +258,57 @@ class WorkspaceService {
     required String clientName,
     required String workshopName,
     int estimatedPrice = 520,
+    String? workshopId,
   }) async {
-    final orders = await loadOrders();
-    final nextNum = 105 + orders.length;
-    orders.insert(0, {
-      'folio': 'ORD-$nextNum',
-      'garment': garment,
-      'client': clientName,
-      'workshop': workshopName,
-      'stage': 'En corte',
-      'price': estimatedPrice,
-    });
-    await saveOrders(orders);
+    final token = await _getToken();
+    JsonMap? createdOrder;
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await http
+            .post(
+              Uri.parse('$_apiRoot/api/orders'),
+              headers: _authHeaders(token),
+              body: jsonEncode({
+                'garmentTitle': garment,
+                'clientName': clientName,
+                'workshopName': workshopName,
+                'workshopId': workshopId,
+                'agreedPrice': estimatedPrice,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+
+        if (response.statusCode == 201) {
+          final data = jsonDecode(response.body) as JsonMap;
+          if (data['order'] is Map) {
+            createdOrder = _mapOrderFromApi(
+              JsonMap.from(data['order'] as Map),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    final current = await loadOrders();
+    if (createdOrder != null) {
+      final exists = current.any((o) => o['_id'] == createdOrder!['_id']);
+      if (!exists) {
+        current.insert(0, createdOrder);
+      }
+    } else {
+      final nextNum = 105 + current.length;
+      current.insert(0, {
+        'folio': 'ORD-$nextNum',
+        'garment': garment,
+        'client': clientName,
+        'workshop': workshopName,
+        'stage': 'En corte',
+        'price': estimatedPrice,
+      });
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_ordersKey, jsonEncode(current));
   }
 }

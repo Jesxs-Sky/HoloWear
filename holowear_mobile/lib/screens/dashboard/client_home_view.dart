@@ -98,7 +98,9 @@ class ClientHomeView extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
                   child: LinearProgressIndicator(
-                    value: stage == 'Lista para entrega' ? 1.0 : 0.65,
+                    value: stage == 'Lista para entrega'
+                        ? 1.0
+                        : (stage == 'Confeccionando' ? 0.65 : 0.35),
                     minHeight: 6,
                     backgroundColor: const Color(0xFFD6E4F5),
                     valueColor: const AlwaysStoppedAnimation<Color>(
@@ -150,6 +152,9 @@ class ClientWorkshopsView extends StatefulWidget {
 
 class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
   String _selectedSpecialty = 'Todas';
+  bool _isLoading = true;
+  JsonList _workshops = [];
+
   final _specialties = const [
     'Todas',
     'Denim',
@@ -157,8 +162,9 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
     'Sastrería',
   ];
 
-  final _workshops = const [
+  final JsonList _fallbackWorkshops = const [
     {
+      'id': null,
       'name': 'Taller de Confección El Hilván',
       'specialty': 'Denim',
       'distance': '1.2 km',
@@ -166,6 +172,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
       'desc': 'Refuerzo de costuras y paneles en mezclilla pesada.',
     },
     {
+      'id': null,
       'name': 'Atelier Puntada Abierta',
       'specialty': 'Patchwork',
       'distance': '2.4 km',
@@ -173,6 +180,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
       'desc': 'Ensamble creativo de retazos y zurcido visible.',
     },
     {
+      'id': null,
       'name': 'Sastrería Moderna del Bajío',
       'specialty': 'Sastrería',
       'distance': '3.1 km',
@@ -181,9 +189,39 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
     },
   ];
 
-  void _openWorkshopSheet(Map<String, Object> ws) {
-    final name = ws['name'] as String;
-    final available = ws['available'] as bool;
+  @override
+  void initState() {
+    super.initState();
+    _fetchWorkshops();
+  }
+
+  Future<void> _fetchWorkshops() async {
+    final remote = await WorkspaceService.loadWorkshops();
+    if (!mounted) return;
+
+    final mappedRemote = remote.map<JsonMap>((w) {
+      final cityLabel = (w['city'] ?? widget.city).toString();
+      final address = (w['address'] ?? cityLabel).toString();
+      return {
+        'id': w['id']?.toString(),
+        'name': (w['name'] ?? 'Taller HoloWear').toString(),
+        'specialty': (w['specialty'] ?? 'Denim').toString(),
+        'distance': cityLabel.isNotEmpty ? cityLabel : 'Local',
+        'available': w['isAvailable'] != false,
+        'desc': 'Ubicación: $address · Calificación ${w['rating'] ?? 5.0} ★',
+      };
+    }).toList();
+
+    setState(() {
+      _workshops = [...mappedRemote, ..._fallbackWorkshops];
+      _isLoading = false;
+    });
+  }
+
+  void _openWorkshopSheet(JsonMap ws) {
+    final name = (ws['name'] ?? 'Taller').toString();
+    final workshopId = ws['id']?.toString();
+    final available = ws['available'] == true;
     final garmentCtrl =
         TextEditingController(text: 'Chaqueta Denim Personalizada');
 
@@ -220,7 +258,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${ws['specialty']} · A ${ws['distance']} de tu ubicación',
+                  '${ws['specialty']} · ${ws['distance']}',
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -229,7 +267,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  ws['desc'] as String,
+                  (ws['desc'] ?? '').toString(),
                   style: const TextStyle(
                     fontSize: 13.5,
                     color: Color(0xFF526077),
@@ -261,6 +299,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
                                   : garmentCtrl.text.trim(),
                               clientName: widget.clientName,
                               workshopName: name,
+                              workshopId: workshopId,
                             );
                             await widget.onOrderCreated();
                             if (!ctx.mounted) return;
@@ -269,7 +308,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
-                                  'Solicitud registrada y enviada a $name.',
+                                  'Solicitud guardada y enviada a $name.',
                                 ),
                                 backgroundColor: const Color(0xFF15803D),
                                 behavior: SnackBarBehavior.floating,
@@ -309,7 +348,10 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
     final list = _selectedSpecialty == 'Todas'
         ? _workshops
         : _workshops
-            .where((w) => w['specialty'] == _selectedSpecialty)
+            .where((w) => (w['specialty'] ?? '')
+                .toString()
+                .toLowerCase()
+                .contains(_selectedSpecialty.toLowerCase()))
             .toList();
 
     return ListView(
@@ -354,72 +396,78 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
           ),
         ),
         const SizedBox(height: 16),
-        ...list.map((ws) {
-          final available = ws['available'] as bool;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Material(
-              color: const Color(0xFFF6F9FC),
-              borderRadius: BorderRadius.circular(18),
-              child: InkWell(
-                onTap: () => _openWorkshopSheet(ws),
+        if (_isLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else
+          ...list.map((ws) {
+            final available = ws['available'] == true;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Material(
+                color: const Color(0xFFF6F9FC),
                 borderRadius: BorderRadius.circular(18),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFD6E4F5)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${ws['specialty']} · ${ws['distance']}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF526077),
+                child: InkWell(
+                  onTap: () => _openWorkshopSheet(ws),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFD6E4F5)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${ws['specialty']} · ${ws['distance']}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF526077),
+                              ),
                             ),
-                          ),
-                          Text(
-                            available ? 'Disponible' : 'Agenda llena',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: available
-                                  ? const Color(0xFF16A34A)
-                                  : const Color(0xFF64748B),
+                            Text(
+                              available ? 'Disponible' : 'Agenda llena',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: available
+                                    ? const Color(0xFF16A34A)
+                                    : const Color(0xFF64748B),
+                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          (ws['name'] ?? '').toString(),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0A1628),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        ws['name'] as String,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF0A1628),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        ws['desc'] as String,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF526077),
+                        const SizedBox(height: 4),
+                        Text(
+                          (ws['desc'] ?? '').toString(),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Color(0xFF526077),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        }),
+            );
+          }),
       ],
     );
   }
@@ -450,68 +498,77 @@ class ClientGarmentsView extends StatelessWidget {
           style: TextStyle(fontSize: 13.5, color: Color(0xFF526077)),
         ),
         const SizedBox(height: 16),
-        ...orders.map((ord) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Material(
-              color: const Color(0xFFF6F9FC),
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                onTap: () => showDigitalPassportSheet(
-                  context,
-                  title: (ord['garment'] ?? 'Prenda').toString(),
-                  material:
-                      '${ord['workshop'] ?? 'Atelier'} · Estado: ${ord['stage']}',
-                  rescuedPercent: 90,
-                  waterSavedLiters: 2100,
-                  folio: (ord['folio'] ?? 'HW-077').toString(),
-                ),
+        if (orders.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              'Aún no tienes prendas enviadas a taller. Selecciona un taller para iniciar tu primera orden.',
+              style: TextStyle(fontSize: 13.5, color: Color(0xFF526077)),
+            ),
+          )
+        else
+          ...orders.map((ord) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Material(
+                color: const Color(0xFFF6F9FC),
                 borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFD6E4F5)),
+                child: InkWell(
+                  onTap: () => showDigitalPassportSheet(
+                    context,
+                    title: (ord['garment'] ?? 'Prenda').toString(),
+                    material:
+                        '${ord['workshop'] ?? 'Atelier'} · Estado: ${ord['stage']}',
+                    rescuedPercent: 90,
+                    waterSavedLiters: 2100,
+                    folio: (ord['folio'] ?? 'HW-077').toString(),
                   ),
-                  child: Row(
-                    children: [
-                      const SustainabilityRing(percent: 90, size: 50),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              (ord['garment'] ?? '').toString(),
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0A1628),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFD6E4F5)),
+                    ),
+                    child: Row(
+                      children: [
+                        const SustainabilityRing(percent: 90, size: 50),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (ord['garment'] ?? '').toString(),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF0A1628),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${ord['folio']} · ${ord['stage']}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF15803D),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${ord['folio']} · ${ord['stage']}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF15803D),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      const Icon(
-                        Icons.qr_code_2_rounded,
-                        color: Color(0xFF1D4ED8),
-                      ),
-                    ],
+                        const Icon(
+                          Icons.qr_code_2_rounded,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        }),
+            );
+          }),
       ],
     );
   }
