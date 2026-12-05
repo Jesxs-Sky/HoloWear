@@ -9,6 +9,7 @@ typedef JsonList = List<JsonMap>;
 class WorkspaceService {
   static const String _projectsKey = 'hw_workspace_projects_v2';
   static const String _ordersKey = 'hw_workspace_orders_v2';
+  static const String _workshopAvailKey = 'hw_workshop_available_v1';
 
   static String get _apiRoot =>
       AuthService.baseUrl.replaceFirst('/api/auth', '');
@@ -174,8 +175,54 @@ class WorkspaceService {
   }
 
   // ---------------------------------------------------------------------------
-  // TALLERES Y ÓRDENES (Cliente <-> Taller -> MongoDB /api/orders)
+  // TALLERES, DISPONIBILIDAD Y ÓRDENES (MongoDB /api/orders)
   // ---------------------------------------------------------------------------
+
+  static Future<bool> getWorkshopAvailability() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = await _getToken();
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await http
+            .get(
+              Uri.parse('$_apiRoot/api/orders/workshops/me'),
+              headers: _authHeaders(token),
+            )
+            .timeout(const Duration(seconds: 5));
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as JsonMap;
+          final available = data['isAvailable'] != false;
+          await prefs.setBool(_workshopAvailKey, available);
+          return available;
+        }
+      } catch (_) {}
+    }
+
+    return prefs.getBool(_workshopAvailKey) ?? true;
+  }
+
+  static Future<bool> updateWorkshopAvailability(bool isAvailable) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_workshopAvailKey, isAvailable);
+
+    final token = await _getToken();
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await http
+            .patch(
+              Uri.parse('$_apiRoot/api/orders/workshops/availability'),
+              headers: _authHeaders(token),
+              body: jsonEncode({'isAvailable': isAvailable}),
+            )
+            .timeout(const Duration(seconds: 5));
+
+        return response.statusCode == 200;
+      } catch (_) {}
+    }
+    return false;
+  }
 
   static Future<JsonList> loadWorkshops() async {
     try {

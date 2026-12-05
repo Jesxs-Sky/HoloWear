@@ -88,7 +88,7 @@ class ClientHomeView extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${activeOrder['workshop'] ?? 'Atelier El Hilván'} · \$${activeOrder['price'] ?? 520} MXN',
+                  '${activeOrder['workshop'] ?? 'Atelier local'} · \$${activeOrder['price'] ?? 520} MXN',
                   style: const TextStyle(
                     fontSize: 13,
                     color: Color(0xFF526077),
@@ -162,33 +162,6 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
     'Sastrería',
   ];
 
-  final JsonList _fallbackWorkshops = const [
-    {
-      'id': null,
-      'name': 'Taller de Confección El Hilván',
-      'specialty': 'Denim',
-      'distance': '1.2 km',
-      'available': true,
-      'desc': 'Refuerzo de costuras y paneles en mezclilla pesada.',
-    },
-    {
-      'id': null,
-      'name': 'Atelier Puntada Abierta',
-      'specialty': 'Patchwork',
-      'distance': '2.4 km',
-      'available': true,
-      'desc': 'Ensamble creativo de retazos y zurcido visible.',
-    },
-    {
-      'id': null,
-      'name': 'Sastrería Moderna del Bajío',
-      'specialty': 'Sastrería',
-      'distance': '3.1 km',
-      'available': false,
-      'desc': 'Transformación de sacos y ajuste estructural a medida.',
-    },
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -196,6 +169,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
   }
 
   Future<void> _fetchWorkshops() async {
+    setState(() => _isLoading = true);
     final remote = await WorkspaceService.loadWorkshops();
     if (!mounted) return;
 
@@ -205,7 +179,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
       return {
         'id': w['id']?.toString(),
         'name': (w['name'] ?? 'Taller HoloWear').toString(),
-        'specialty': (w['specialty'] ?? 'Denim').toString(),
+        'specialty': (w['specialty'] ?? 'Confección y arreglos').toString(),
         'distance': cityLabel.isNotEmpty ? cityLabel : 'Local',
         'available': w['isAvailable'] != false,
         'desc': 'Ubicación: $address · Calificación ${w['rating'] ?? 5.0} ★',
@@ -213,7 +187,7 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
     }).toList();
 
     setState(() {
-      _workshops = [...mappedRemote, ..._fallbackWorkshops];
+      _workshops = mappedRemote;
       _isLoading = false;
     });
   }
@@ -357,18 +331,30 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 110),
       children: [
-        Text(
-          'Talleres en ${widget.city.isNotEmpty ? widget.city : 'tu zona'}',
-          style: const TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-            color: Color(0xFF0A1628),
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Talleres en ${widget.city.isNotEmpty ? widget.city : 'tu zona'}',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                  color: Color(0xFF0A1628),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Actualizar talleres',
+              onPressed: _fetchWorkshops,
+              icon: const Icon(Icons.refresh_rounded, color: Color(0xFF1D4ED8)),
+            ),
+          ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         const Text(
-          'Toca un atelier para enviar tu prenda a transformación.',
+          'Toca un atelier verificado para enviar tu prenda a transformación.',
           style: TextStyle(fontSize: 13.5, color: Color(0xFF526077)),
         ),
         const SizedBox(height: 14),
@@ -400,6 +386,46 @@ class _ClientWorkshopsViewState extends State<ClientWorkshopsView> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),
             child: Center(child: CircularProgressIndicator()),
+          )
+        else if (list.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6F9FC),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFD6E4F5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Sin talleres disponibles en esta categoría',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0A1628),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Aún no hay talleres verificados con agenda abierta para este filtro.',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF526077)),
+                ),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: _fetchWorkshops,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Actualizar directorio'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF1D4ED8),
+                    side: const BorderSide(color: Color(0xFF93C5FD)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           )
         else
           ...list.map((ws) {

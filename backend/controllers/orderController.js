@@ -1,12 +1,13 @@
 const Order = require('../models/Order');
 const User = require('../models/User');
 
-// GET /api/orders/workshops -> Lista talleres reales registrados en la plataforma
+// GET /api/orders/workshops -> Lista talleres reales disponibles en MongoDB
 exports.getWorkshops = async (req, res) => {
   try {
     const workshops = await User.find({
       role: 'workshop',
-      isVerified: true
+      isVerified: true,
+      'workshopProfile.isAvailable': { $ne: false }
     }).select('fullName city phone workshopProfile');
 
     const formatted = workshops.map((w) => ({
@@ -25,6 +26,63 @@ exports.getWorkshops = async (req, res) => {
     res.status(200).json({
       success: true,
       workshops: formatted
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// GET /api/orders/workshops/me -> Obtiene disponibilidad actual del taller autenticado
+exports.getMyWorkshopStatus = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('workshopProfile');
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'Taller no encontrado.'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      isAvailable: user.workshopProfile?.isAvailable ?? true
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// PATCH /api/orders/workshops/availability -> Guarda disponibilidad del taller en MongoDB
+exports.updateWorkshopAvailability = async (req, res) => {
+  try {
+    if (req.user.role !== 'workshop') {
+      return res.status(403).json({
+        success: false,
+        message: 'Solo las cuentas de taller pueden cambiar su disponibilidad.'
+      });
+    }
+
+    const isAvailable = Boolean(req.body.isAvailable);
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: { 'workshopProfile.isAvailable': isAvailable } },
+      { new: true }
+    ).select('workshopProfile');
+
+    if (!updatedUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'Taller no encontrado.'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: isAvailable
+        ? 'Taller visible y recibiendo pedidos.'
+        : 'Agenda llena: taller oculto del directorio.',
+      isAvailable: updatedUser.workshopProfile?.isAvailable ?? isAvailable
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
